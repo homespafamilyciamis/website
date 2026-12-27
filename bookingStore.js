@@ -119,6 +119,25 @@ async function getAllBookings() {
   return (data || []).map(mapRowToBooking);
 }
 
+// Narrow read-only integration: only pending booking requests; no customer directory.
+async function listOfficeRequests(limit = 50, offset = 0) {
+  const client = getSupabase();
+  if (!client) throw new Error('Persistent booking storage is unavailable');
+  const { data, error } = await client.from('bookings')
+    .select('id,service,price,tanggal,jam,nama,whatsapp,alamat,status,created_at')
+    .eq('status','Menunggu Konfirmasi')
+    .order('created_at',{ ascending:false }).order('id',{ascending:false})
+    .range(offset,offset+limit);
+  if (error) throw new Error('Pending booking lookup failed');
+  const rows = Array.isArray(data) ? data : [];
+  return { requests: rows.slice(0,limit).map(row => ({
+    id: row.id, service: row.service, price: row.price, date: row.tanggal,
+    time: row.jam, name: row.nama, phone: row.whatsapp,
+    address: /panggilan|home service/i.test(row.service || '') ? row.alamat : '',
+    status: row.status, created_at: row.created_at
+  })), more: rows.length > limit };
+}
+
 async function getBookingById(id) {
   const client = getSupabase();
   if (!client) {
@@ -210,6 +229,7 @@ module.exports = {
   isSupabaseEnabled,
   getStorageInfo,
   getAllBookings,
+  listOfficeRequests,
   getBookingById,
   createBooking,
   updateBookingStatus,

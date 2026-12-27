@@ -18,7 +18,7 @@ app.use(express.static('public'));
 // Kunci admin sederhana: jika ADMIN_KEY diisi, endpoint admin wajib kirim header x-admin-key.
 function requireAdmin(req, res, next) {
   const configured = (process.env.ADMIN_KEY || '').trim();
-  if (!configured) return next();
+  if (!configured) return res.status(401).json({ success: false, message: 'Unauthorized.' });
   const given = String(req.headers['x-admin-key'] || req.query.adminKey || req.body?.adminKey || '');
   if (given !== configured) {
     return res.status(401).json({ success: false, message: 'Unauthorized: ADMIN_KEY salah.' });
@@ -93,10 +93,10 @@ app.post('/api/chat', async (req, res) => {
     'Facial+masker 150rb, Creambath 100rb, Masker rambut 85rb, Scrub 100rb, Kerokan 30rb, Cuci catok 30rb,',
     'Gurah mata 150rb, Bekam 300rb. Paket: Manja 230rb/1,5jam, Rilex 210rb/1,5jam, Komplit 350rb/2,5jam.',
     'Home service: Body Massage 175rb/70mnt, Paket Rilex 275rb/90mnt, Paket Komplit 375rb/150mnt.',
-    'Untuk booking arahkan ke formulir BOOKING ONLINE di website. WA admin 0851-2624-6175 hanya jika diminta.',
+    'Untuk booking arahkan ke formulir BOOKING ONLINE di website. WA admin 0831-6114-2361 (utama), 0838-2939-2370 (alternatif) hanya jika diminta.',
     'Pembayaran: layanan panggilan = bayar penuh saat booking atau DP min Rp50.000; layanan di salon = boleh bayar di tempat / DP kunci jadwal.',
     'Rekening: BCA 203-123-5415 a.n. Lilis Riawaningsih, DANA 0831-9558-5892 a.n. Septian Gilang. Bukti transfer via WhatsApp, admin verifikasi.',
-    'Jika pelanggan sudah mengisi form booking: katakan booking diterima sistem, konfirmasi + pembayaran otomatis dikirim ke WhatsApp-nya. Jangan minta isi form lagi.'
+    'Jika pelanggan sudah mengisi form booking: jangan menyatakan sudah tersimpan atau terkonfirmasi tanpa bukti; arahkan pemeriksaan ke admin. Jangan minta isi form lagi.'
   ].join('\n');
   const models = ['gemini-2.0-flash', 'gemini-1.5-flash', 'gemini-1.5-flash-8b'];
   let lastError = '';
@@ -138,10 +138,11 @@ app.post('/api/chat', async (req, res) => {
 // POST - Submit booking
 app.post('/api/booking', async (req, res) => {
     try {
-        const { service, price, tanggal, jam, nama, whatsapp, alamat, catatan } = req.body;
+        const { service, tanggal, jam, nama, whatsapp, alamat, catatan } = req.body;
+        const price = require('./bookingCatalog').servicePrice(service);
 
         // Validasi input
-        if (!service || price === undefined || !tanggal || !jam || !nama || !whatsapp || !alamat) {
+        if (!service || price === null || !tanggal || !jam || !nama || !whatsapp || !alamat) {
             return res.status(400).json({
                 success: false,
                 message: 'Semua field wajib diisi'
@@ -188,7 +189,7 @@ app.post('/api/booking', async (req, res) => {
         const newBooking = {
             id: store.generateBookingId(),
             service: String(service).slice(0, 200),
-            price: Number(price) || 0,
+            price,
             tanggal,
             jam: String(jam).slice(0, 5),
             nama: String(nama).slice(0, 100),

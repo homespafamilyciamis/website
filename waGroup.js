@@ -138,29 +138,59 @@ function buildBookingCustomerReply(b) {
 
 /** Teks notifikasi booking baru untuk grup admin. */
 function buildGroupBookingText(b) {
-  const pay = paymentConfig();
-  return (
-    '🔔 *BOOKING BARU MASUK* 🔔\n' +
-    '──────────────────\n' +
-    '👤 Nama: ' + (b.nama || '-') + '\n' +
-    '📱 WA: wa.me/' + to62(b.whatsapp) + '\n' +
-    '💆 Layanan: ' + (b.service || b.layanan || '-') + '\n' +
-    '💵 Harga: ' + rupiah(b.price) + '\n' +
-    '📅 Jadwal: ' + (b.tanggal || '-') + '\n' +
-    '⏰ Jam: ' + (b.jam || '-') + ' WIB\n' +
-    '📍 Alamat: ' + (b.alamat || '-') + '\n' +
-    '📝 Catatan: ' + (b.catatan || '-') + '\n' +
-    '📊 Status: ' + (b.status || 'Menunggu Konfirmasi') + '\n' +
-    '──────────────────\n' +
-    '✅ Tersimpan otomatis di sistem. Tunggu bukti transfer dari pelanggan\n' +
-    '(DP min ' + rupiah(pay.dpMinimal) + ' untuk layanan panggilan).'
-  );
+  const safe = (value,max=150) => String(value || '-').replace(/[\r\n]/g,' ').slice(0,max);
+  return [
+    '*HOME SPA FAMILY | BOOKING WEBSITE BARU*',
+    'Referensi: '+safe(b.id,80),
+    'Nama tamu: '+safe(b.nama,100),
+    'Layanan: '+safe(b.service || b.layanan),
+    'Harga: '+rupiah(b.price),
+    'Jadwal: '+safe(b.tanggal,10)+' '+safe(b.jam,5)+' WIB',
+    'Status: Menunggu konfirmasi',
+    'Detail kontak dan alamat: buka menu Permintaan reservasi website di aplikasi Home Spa Family.'
+  ].join('\n');
+}
+
+// Booking reports use the verified primary WhatsApp Business and the exact group name,
+// not an unchecked old group ID. Provider checks are read-only and bounded.
+const PRIMARY_DEVICE='6283161142361';
+const BOOKING_GROUP_NAME='HOME SPA FAMILY';
+let cachedBookingGroup=null;
+async function providerRead(endpoint,token) {
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),3500);
+  try{
+    const r=await fetch('https://api.fonnte.com/'+endpoint,{
+      method:'POST',headers:{Authorization:token},signal:controller.signal});
+    const d=await r.json().catch(()=>({}));
+    return r.ok&&d.status===true?d:null;
+  }catch(_){return null;}finally{clearTimeout(timer);}
+}
+async function bookingDestination(options={}) {
+  const token=String(process.env.FONNTE_TOKEN||'').trim();
+  if(!token)return {ready:false,reason:'provider_not_configured'};
+  if(!options.noCache&&cachedBookingGroup&&cachedBookingGroup.expires>Date.now()&&cachedBookingGroup.token===token)
+    return {ready:true,target:cachedBookingGroup.target};
+  const device=await providerRead('device',token);
+  if(!device)return {ready:false,reason:'provider_unavailable'};
+  if(to62(device.device)!==PRIMARY_DEVICE)return {ready:false,reason:'wrong_sender'};
+  if(device.device_status!=='connect')return {ready:false,reason:'device_disconnected'};
+  const groups=await providerRead('get-whatsapp-group',token);
+  if(!groups||!Array.isArray(groups.data))return {ready:false,reason:'group_list_unavailable'};
+  const matches=groups.data.filter(g=>String(g.name||'').trim().replace(/\s+/g,' ').toUpperCase()===BOOKING_GROUP_NAME&&/^[0-9-]+@g\.us$/.test(String(g.id)));
+  if(matches.length!==1)return {ready:false,reason:matches.length?'group_ambiguous':'group_not_found'};
+  const target=matches[0].id;
+  cachedBookingGroup={target,expires:Date.now()+120000,token};
+  return {ready:true,target};
+}
+async function bookingGroupStatus() {
+  const r=await bookingDestination({noCache:true});
+  return {ready:r.ready,group:r.ready?BOOKING_GROUP_NAME:null,reason:r.ready?'verified':r.reason};
 }
 
 /** Kirim pesan teks ke grup admin (WA_GROUP_ID). */
-async function sendToGroup(text) {
+async function sendToGroup(text,targetOverride=null) {
   const token = (process.env.FONNTE_TOKEN || '').trim();
-  const target = groupId();
+  const target = targetOverride || groupId();
   if (!token) return { ok: false, reason: 'FONNTE_TOKEN kosong' };
   if (!target) return { ok: false, reason: 'WA_GROUP_ID kosong' };
 
@@ -190,8 +220,9 @@ async function sendToGroup(text) {
 }
 
 async function notifyGroupNewBooking(booking) {
-  if (!groupId()) return { ok: false, reason: 'WA_GROUP_ID kosong' };
-  return sendToGroup(buildGroupBookingText(booking || {}));
+  const destination=await bookingDestination();
+  if(!destination.ready)return {ok:false,reason:destination.reason};
+  return sendToGroup(buildGroupBookingText(booking || {}),destination.target);
 }
 
 /**
@@ -243,6 +274,7 @@ module.exports = {
   buildBookingCustomerReply,
   buildGroupBookingText,
   notifyGroupNewBooking,
+  bookingGroupStatus,
   forwardMedia,
   sendToGroup,
   isHomeService,

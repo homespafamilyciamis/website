@@ -1,9 +1,10 @@
 // GET + DELETE /api/booking/[id]
 // GET: detail booking. DELETE: batalkan booking.
-const store = require('../../../bookingStore');
+const store = require('../../bookingStore');
 
 module.exports = async function handler(req, res) {
   const configured = (process.env.ADMIN_KEY || '').trim();
+  if (!configured) return res.status(401).json({ success: false, message: 'Unauthorized.' });
   if (configured) {
     const given = String(req.headers['x-admin-key'] || req.query.adminKey || '');
     if (given !== configured) {

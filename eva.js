@@ -47,8 +47,8 @@ JAM OPERASIONAL
 Setiap hari, pukul 08.00 - 21.00 WIB.
 
 WHATSAPP ADMIN
-0851-2624-6175.
-HANYA sebutkan nomor WhatsApp ini jika pelanggan secara khusus meminta nomor kontak/admin.
+0831-6114-2361 (utama), 0838-2939-2370 (alternatif).
+HANYA sebutkan nomor WhatsApp resmi ini jika pelanggan secara khusus meminta nomor kontak/admin.
 
 ATURAN LOKASI
 Jika pelanggan bertanya:

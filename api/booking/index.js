@@ -3,6 +3,7 @@
 // Simpan booking ke Supabase (via bookingStore.js)
 // ============================================================
 const store = require('../../bookingStore');
+const { servicePrice } = require('../../bookingCatalog');
 
 const ALLOWED_STATUS = ['Menunggu Konfirmasi', 'Terkonfirmasi', 'Selesai', 'Dibatalkan'];
 
@@ -20,15 +21,37 @@ function isOutsideHours(jam) {
   return mins < 8 * 60 || mins > 21 * 60;
 }
 
+// Dedicated scoped secret, never an admin key; no query-string credentials.
+const { timingSafeEqual } = require('node:crypto');
+function officeAuthorized(req) {
+  const expected = String(process.env.OFFICE_SYNC_KEY || '').trim();
+  const supplied = String(req.headers?.['x-office-sync-key'] || '');
+  return expected.length >= 32 && Buffer.byteLength(expected) === Buffer.byteLength(supplied) &&
+    timingSafeEqual(Buffer.from(expected),Buffer.from(supplied));
+}
 module.exports = async function handler(req, res) {
+  if (req.method === 'GET') {
+    res.setHeader('Cache-Control','private, no-store');
+    if (!officeAuthorized(req)) return res.status(401).json({success:false,message:'Unauthorized'});
+    if (req.query?.check === 'group') return res.status(200).json({success:true,...await require('../../waGroup').bookingGroupStatus()});
+    const limit = Number(req.query?.limit || 50), offset = Number(req.query?.offset || 0);
+    if (!Number.isInteger(limit) || limit<1 || limit>100 || !Number.isInteger(offset) || offset<0 || offset>5000)
+      return res.status(400).json({success:false,message:'Invalid pagination'});
+    try {
+      return res.status(200).json({success:true,...await store.listOfficeRequests(limit,offset)});
+    } catch (_) {
+      return res.status(503).json({success:false,message:'Booking storage unavailable'});
+    }
+  }
   if (req.method !== 'POST') {
     return res.status(405).json({ success: false, message: 'Method not allowed' });
   }
   try {
     const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
-    const { service, price, tanggal, jam, nama, whatsapp, alamat, catatan } = body;
+    const { service, tanggal, jam, nama, whatsapp, alamat, catatan } = body;
+    const price = servicePrice(service);
 
-    if (!service || price === undefined || !tanggal || !jam || !nama || !whatsapp || !alamat) {
+    if (!service || price === null || !tanggal || !jam || !nama || !whatsapp || !alamat) {
       return res.status(400).json({ success: false, message: 'Semua field wajib diisi' });
     }
     const digits = String(whatsapp).replace(/\D/g, '');
@@ -57,7 +80,7 @@ module.exports = async function handler(req, res) {
     const booking = {
       id: store.generateBookingId(),
       service: String(service).slice(0, 200),
-      price: Number(price) || 0,
+      price,
       tanggal, jam: String(jam).slice(0, 5),
       nama: String(nama).slice(0, 100),
       whatsapp: String(whatsapp).slice(0, 20),

@@ -1,9 +1,9 @@
 // GET /api/bookings — butuh ADMIN_KEY jika dikonfigurasi
-const store = require('../../bookingStore');
+const store = require('../bookingStore');
 
 function checkAdmin(req) {
   const configured = (process.env.ADMIN_KEY || '').trim();
-  if (!configured) return true;
+  if (!configured) return false;
   const given = String(req.headers['x-admin-key'] || req.query.adminKey || '');
   return given === configured;
 }

@@ -166,6 +166,8 @@ async function providerRead(endpoint,token) {
   }catch(_){return null;}finally{clearTimeout(timer);}
 }
 async function bookingDestination(options={}) {
+  return {ready:false,reason:'fonnte_removed'};
+
   const token=String(process.env.FONNTE_TOKEN||'').trim();
   if(!token)return {ready:false,reason:'provider_not_configured'};
   if(!options.noCache&&cachedBookingGroup&&cachedBookingGroup.expires>Date.now()&&cachedBookingGroup.token===token)
@@ -189,6 +191,8 @@ async function bookingGroupStatus() {
 
 /** Kirim pesan teks ke grup admin (WA_GROUP_ID). */
 async function sendToGroup(text,targetOverride=null) {
+  return {ok:false,reason:'fonnte_removed'};
+
   const token = (process.env.FONNTE_TOKEN || '').trim();
   const target = targetOverride || groupId();
   if (!token) return { ok: false, reason: 'FONNTE_TOKEN kosong' };
@@ -230,6 +234,8 @@ async function notifyGroupNewBooking(booking) {
  * Fonnte: kirim file via parameter `url` (link langsung ke file).
  */
 async function forwardMedia({ sender, name, caption, url }) {
+  return {ok:false,reason:'fonnte_removed'};
+
   const token = (process.env.FONNTE_TOKEN || '').trim();
   const target = groupId();
   if (!token) return { ok: false, reason: 'FONNTE_TOKEN kosong' };

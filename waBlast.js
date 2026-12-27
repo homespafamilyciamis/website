@@ -48,6 +48,8 @@ function renderName(message, name) {
 
 /** Kirim 1 permintaan ke Fonnte Send API. */
 async function kirimPermintaan({ token, form, timeoutMs = 12000 }) {
+  return {ok:false,reason:'fonnte_removed',detail:'',ids:[]};
+
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 

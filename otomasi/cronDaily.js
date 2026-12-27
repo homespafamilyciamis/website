@@ -18,6 +18,8 @@ const waGroup = require('../waGroup');
 const { cekCron } = require('../apiGuard');
 
 module.exports = async function handler(req, res) {
+  return res.status(410).json({success:false,message:'Legacy Fonnte follow-up disabled'});
+
   if (!cekCron(req)) {
     return res.status(401).json({ success: false, message: 'Unauthorized: CRON_SECRET salah.' });
   }

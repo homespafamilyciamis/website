@@ -56,7 +56,7 @@ test('booking server calculates catalog price; no real storage or WA effects',as
  const orig={getAllBookings:store.getAllBookings,generateBookingId:store.generateBookingId,createBooking:store.createBooking,notifyGroupNewBooking:wa.notifyGroupNewBooking};
  let record=null;
  try{
-  store.getAllBookings=async()=>[];store.generateBookingId=()=> 'TEST-ONLY';store.createBooking=async b=>{record=b;return b;};wa.notifyGroupNewBooking=async()=>({ok:false,reason:'mock-only'});
+  store.getAllBookings=async()=>[];store.generateBookingId=()=> 'TEST-ONLY';store.createBooking=async b=>{record=b;return b;};wa.notifyGroupNewBooking=async()=>{throw Error('legacy provider must not be called')};
   let r=response();
   const body={service:'Body Massage (Rp 120.000)',price:0,tanggal:'2027-01-01',jam:'09:00',nama:'Synthetic Test',whatsapp:'081234567890',alamat:'Test-only'};
   await order({method:'POST',body},r);assert.equal(r.code,201);assert.equal(record.price,120000);assert.equal(record.status,'Menunggu Konfirmasi');
@@ -79,24 +79,37 @@ test('office inbox requires independent scoped key and only returns pending inta
  }finally{store.listOfficeRequests=original;if(prior===undefined)delete process.env.OFFICE_SYNC_KEY;else process.env.OFFICE_SYNC_KEY=prior}
 });
 
-test('WhatsApp booking report verifies exact sender and group, omits private address',async()=>{
+test('Fonnte is disabled even with legacy credentials and no provider network calls',async()=>{
  const original=global.fetch,prior=process.env.FONNTE_TOKEN;
  process.env.FONNTE_TOKEN='synthetic-provider-token';
  const b={id:'TEST-ONLY',nama:'Synthetic Test',service:'Body Massage',price:120000,tanggal:'2027-01-01',jam:'09:00',whatsapp:'081234567890',alamat:'PRIVATE ADDRESS',catatan:'PRIVATE NOTE'};
  try {
+   let calls=0; global.fetch=async()=>{calls++;throw Error('legacy network call')};
    const report=wa.buildGroupBookingText(b);
    assert(report.includes('TEST-ONLY')&&report.includes('Menunggu konfirmasi'));
    assert(!report.includes('PRIVATE ADDRESS')&&!report.includes('PRIVATE NOTE')&&!report.includes(b.whatsapp));
-   global.fetch=async()=>({ok:true,json:async()=>({status:true,device:'628111111111',device_status:'connect'})});
-   assert.equal((await wa.bookingGroupStatus()).reason,'wrong_sender');
-   let sent=null;
-   global.fetch=async(url,opts)=>{
-     if(url.endsWith('/device'))return {ok:true,json:async()=>({status:true,device:'6283161142361',device_status:'connect'})};
-     if(url.endsWith('/get-whatsapp-group'))return {ok:true,json:async()=>({status:true,data:[{id:'12345@g.us',name:'HOME SPA FAMILY'}]})};
-     if(url.endsWith('/send')){sent=new URLSearchParams(opts.body).get('target');return {ok:true,json:async()=>({status:true})}}
-     throw Error('unexpected provider call');
-   };
-   assert.equal((await wa.bookingGroupStatus()).ready,true);
-   assert.equal((await wa.notifyGroupNewBooking(b)).ok,true);assert.equal(sent,'12345@g.us');
+   assert.equal((await wa.bookingGroupStatus()).reason,'fonnte_removed');
+   assert.equal((await wa.notifyGroupNewBooking(b)).ok,false);
+   assert.equal((await wa.forwardMedia({url:'https://example.invalid/test'})).ok,false);
+   assert.equal((await wa.sendToGroup('test')).ok,false);
+   assert.equal((await require('./waBlast').sendSingle({to:'synthetic',message:'test'})).ok,false);
+   const r=response();await require('./api/wa-webhook')({method:'POST',body:{}},r);assert.equal(r.code,410);
+   assert.equal(calls,0);assert.deepEqual(JSON.parse(fs.readFileSync('vercel.json','utf8')).crons,[]);
  } finally {global.fetch=original;if(prior===undefined)delete process.env.FONNTE_TOKEN;else process.env.FONNTE_TOKEN=prior}
+});
+test('protected event feed filters window and has no legacy messaging side effects',async()=>{
+ const prior=process.env.OFFICE_SYNC_KEY,events=store.listOfficeEvents,diagnostic=store.officeStorageDiagnostic;
+ process.env.OFFICE_SYNC_KEY='synthetic-test-key-only-123456789012345';
+ const since=new Date(Date.now()-60000).toISOString();
+ const make=()=>({...response(),setHeader(k,v){this[k]=v}});
+ let calls=0;
+ try {
+  store.listOfficeEvents=async(s,l,o)=>{calls++;assert.equal(s,since);assert.equal(l,2);assert.equal(o,0);return {events:[{id:'TEST',name:'Synthetic',service:'Body Massage',created_at:since}],more:false}};
+  store.officeStorageDiagnostic=async()=>({ready:false,code:'TEST',total:null});
+  let r=make();await order({method:'GET',headers:{},query:{mode:'events',since}},r);assert.equal(r.code,401);
+  const headers={'x-office-sync-key':process.env.OFFICE_SYNC_KEY};
+  r=make();await order({method:'GET',headers,query:{mode:'events',since:'invalid',limit:'2'}},r);assert.equal(r.code,400);
+  r=make();await order({method:'GET',headers,query:{mode:'events',since,limit:'2'}},r);assert.equal(r.code,200);assert.equal(r.body.events[0].id,'TEST');assert.equal(calls,1);
+  r=make();await order({method:'GET',headers,query:{check:'storage'}},r);assert.equal(r.body.code,'TEST');
+ } finally {store.listOfficeEvents=events;store.officeStorageDiagnostic=diagnostic;if(prior===undefined)delete process.env.OFFICE_SYNC_KEY;else process.env.OFFICE_SYNC_KEY=prior}
 });

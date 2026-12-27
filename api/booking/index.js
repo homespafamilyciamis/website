@@ -33,6 +33,7 @@ module.exports = async function handler(req, res) {
   if (req.method === 'GET') {
     res.setHeader('Cache-Control','private, no-store');
     if (!officeAuthorized(req)) return res.status(401).json({success:false,message:'Unauthorized'});
+    if (req.query?.check === 'group') return res.status(200).json({success:true,...await require('../../waGroup').bookingGroupStatus()});
     const limit = Number(req.query?.limit || 50), offset = Number(req.query?.offset || 0);
     if (!Number.isInteger(limit) || limit<1 || limit>100 || !Number.isInteger(offset) || offset<0 || offset>5000)
       return res.status(400).json({success:false,message:'Invalid pagination'});

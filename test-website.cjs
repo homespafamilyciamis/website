@@ -78,3 +78,25 @@ test('office inbox requires independent scoped key and only returns pending inta
   r=make();await order({method:'GET',headers:{'x-office-sync-key':process.env.OFFICE_SYNC_KEY},query:{limit:'10000'}},r);assert.equal(r.code,400);
  }finally{store.listOfficeRequests=original;if(prior===undefined)delete process.env.OFFICE_SYNC_KEY;else process.env.OFFICE_SYNC_KEY=prior}
 });
+
+test('WhatsApp booking report verifies exact sender and group, omits private address',async()=>{
+ const original=global.fetch,prior=process.env.FONNTE_TOKEN;
+ process.env.FONNTE_TOKEN='synthetic-provider-token';
+ const b={id:'TEST-ONLY',nama:'Synthetic Test',service:'Body Massage',price:120000,tanggal:'2027-01-01',jam:'09:00',whatsapp:'081234567890',alamat:'PRIVATE ADDRESS',catatan:'PRIVATE NOTE'};
+ try {
+   const report=wa.buildGroupBookingText(b);
+   assert(report.includes('TEST-ONLY')&&report.includes('Menunggu konfirmasi'));
+   assert(!report.includes('PRIVATE ADDRESS')&&!report.includes('PRIVATE NOTE')&&!report.includes(b.whatsapp));
+   global.fetch=async()=>({ok:true,json:async()=>({status:true,device:'628111111111',device_status:'connect'})});
+   assert.equal((await wa.bookingGroupStatus()).reason,'wrong_sender');
+   let sent=null;
+   global.fetch=async(url,opts)=>{
+     if(url.endsWith('/device'))return {ok:true,json:async()=>({status:true,device:'6283161142361',device_status:'connect'})};
+     if(url.endsWith('/get-whatsapp-group'))return {ok:true,json:async()=>({status:true,data:[{id:'12345@g.us',name:'HOME SPA FAMILY'}]})};
+     if(url.endsWith('/send')){sent=new URLSearchParams(opts.body).get('target');return {ok:true,json:async()=>({status:true})}}
+     throw Error('unexpected provider call');
+   };
+   assert.equal((await wa.bookingGroupStatus()).ready,true);
+   assert.equal((await wa.notifyGroupNewBooking(b)).ok,true);assert.equal(sent,'12345@g.us');
+ } finally {global.fetch=original;if(prior===undefined)delete process.env.FONNTE_TOKEN;else process.env.FONNTE_TOKEN=prior}
+});

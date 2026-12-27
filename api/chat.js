@@ -1,4 +1,36 @@
-export default async function handler(req, res) {
+const { servicePrice, PRICES } = require('../bookingCatalog');
+const PRIMARY = '0831-6114-2361';
+const ALT = '0838-2939-2370';
+
+function fallbackReply(message) {
+  const m = String(message || '').toLowerCase();
+  if (/nomor|whats\s*app|kontak|no\.?\s*wa|telepon|nomor admin/.test(m)) {
+    return 'Kak, WhatsApp reservasi utama ' + PRIMARY + ', alternatif ' + ALT + '.';
+  }
+  if (/sudah.*(booking|reservasi|isi form)|status.*(booking|reservasi)/.test(m)) {
+    return 'Kak, periksa pesan berhasil disimpan pada formulir. Jadwal tetap menunggu konfirmasi admin di ' + PRIMARY + '; Eva tidak dapat mengecek status reservasi dari chat ini.';
+  }
+  if (/rekening|transfer|dp\b|pembayaran/.test(m)) {
+    return 'Untuk instruksi pembayaran dan verifikasi jadwal, silakan hubungi admin resmi di ' + PRIMARY + '. Jangan transfer sebelum jadwal dan instruksi pembayaran dikonfirmasi.';
+  }
+  if (/booking|reservasi|pesan jadwal/.test(m)) {
+    return 'Kak, silakan isi formulir Booking Online di website. Pilih layanan, tanggal dan jam; setelah disimpan permintaan masih menunggu konfirmasi admin.';
+  }
+  if (/alamat|lokasi|datang ke|ada salon/.test(m)) {
+    return 'Home Spa Family berada di Jalan Otista, Perum Bumi Ciharalang Lestari, Ciharalang, Cijeungjing, Ciamis. Kami juga melayani panggilan. Hubungi ' + PRIMARY + ' untuk konfirmasi.';
+  }
+  if (/harga|tarif|berapa biaya/.test(m)) {
+    const matches = Object.entries(PRICES).filter(([name]) => {
+      const base = name.replace(/\s*\(Rp.*$/,'').toLowerCase();
+      return m.includes(base) || (m.includes('body massage') && base.includes('body massage'));
+    });
+    if (matches.length && matches.length <= 4) return matches.map(([label]) => label).join('\n') + '\nKak, pilih salon atau panggilan sesuai keterangan layanan.';
+    return 'Daftar layanan dan tarif resmi tersedia pada bagian Layanan dan Booking Online di website. Untuk paket atau layanan yang belum jelas, hubungi ' + PRIMARY + '.';
+  }
+  return 'Maaf Kak, layanan AI Eva sementara belum dapat menjawab pertanyaan ini. Silakan lihat daftar layanan atau hubungi WhatsApp utama ' + PRIMARY + ' (alternatif ' + ALT + ').';
+}
+
+module.exports = async function handler(req, res) {
   // ============================================================
   // HOME SPA FAMILY — EVA AI CUSTOMER SERVICE
   // Backend: Vercel Serverless Function
@@ -27,17 +59,19 @@ export default async function handler(req, res) {
   // Batasi panjang input agar request tidak terlalu besar.
   message = message.trim().slice(0, 4000);
 
+  // Simple verified contact and booking status questions never depend on quota.
+  if (/^(?:halo\s+eva[,!]?\s*)?(?:nomor|no\.?\s*wa|kontak|whatsapp|wa\s+admin)\b/i.test(message) ||
+      /nomor\s+(?:whats\s*app|wa|admin)|sudah.*(?:booking|reservasi)|rekening|transfer|pembayaran/.test(message.toLowerCase())) {
+    return res.status(200).json({ reply: fallbackReply(message), source: 'faq' });
+  }
+
   // ------------------------------------------------------------
   // API KEY
   // ------------------------------------------------------------
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
 
   if (!apiKey) {
-    return res.status(200).json({
-      reply:
-        'Maaf Kak, layanan Eva sedang mengalami kendala konfigurasi. ' +
-        'Silakan coba lagi beberapa saat atau hubungi admin Home Spa Family.'
-    });
+    return res.status(200).json({ reply: fallbackReply(message), source: 'faq' });
   }
 
   // ------------------------------------------------------------
@@ -83,8 +117,8 @@ JAM OPERASIONAL
 Setiap hari, pukul 08.00 - 21.00 WIB.
 
 WHATSAPP ADMIN
-0851-2624-6175.
-HANYA sebutkan nomor WhatsApp ini jika pelanggan secara khusus meminta nomor kontak/admin.
+0831-6114-2361 (utama), 0838-2939-2370 (alternatif).
+HANYA sebutkan nomor WhatsApp resmi ini jika pelanggan secara khusus meminta nomor kontak/admin.
 
 ATURAN LOKASI
 Jika pelanggan bertanya:
@@ -186,9 +220,9 @@ Kalau Kakak belum menentukan treatment, saya juga bisa bantu pilihkan."
 
 ATURAN BOOKING & PEMBAYARAN
 - Arahkan booking ke form booking online di website (bagian #booking), bukan ke WhatsApp.
-- Jika pelanggan menyebut SUDAH mengisi form booking: bookingnya sudah diterima sistem; info konfirmasi & pembayaran otomatis dikirim ke WhatsApp-nya. Jangan minta mengisi form lagi.
+- Jika pelanggan menyebut SUDAH mengisi form booking: jangan mengklaim sudah tersimpan tanpa konfirmasi di halaman; jadwal tetap menunggu admin. Jangan menjanjikan pesan otomatis. Jangan minta mengisi form lagi.
 - Kebijakan pembayaran (jawab hanya dengan ini, jangan mengarang): layanan panggilan (home service) = bayar penuh saat booking atau DP minimal Rp50.000; layanan di salon/studio = boleh bayar di tempat atau DP untuk mengunci jadwal.
-- Pembayaran: BCA 203-123-5415 a.n. Lilis Riawaningsih atau DANA 0831-9558-5892 a.n. Septian Gilang. Bukti transfer dikirim via WhatsApp, admin verifikasi lalu jadwal dikunci.
+- Jangan mengirim nomor rekening melalui chatbot; minta pelanggan mengonfirmasi instruksi pembayaran dengan admin resmi.
 
 ATURAN FORMAT
 - Jangan menggunakan tabel kecuali pelanggan meminta perbandingan yang memang lebih jelas dengan tabel.
@@ -201,21 +235,19 @@ ATURAN FORMAT
   // ------------------------------------------------------------
   // MODEL FALLBACK
   // ------------------------------------------------------------
-  const models = [
-    'gemini-3.8-flash',
-    'gemini-3.7-flash',
-    'gemini-3.6-flash',
-    'gemini-3.5-flash'
-  ];
-
+  // Official Gemini text models; keep the entire response under the Vercel time budget.
+  const models = ['gemini-3.5-flash-lite', 'gemini-3.8-flash'];
+  const deadline = Date.now() + 14000;
   let lastError = '';
 
   // Timeout per request agar chatbot tidak menggantung terlalu lama.
-  const TIMEOUT_MS = 25000;
+  const TIMEOUT_MS = 6500;
 
   for (const model of models) {
+    const remaining = deadline - Date.now();
+    if (remaining < 1000) break;
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), TIMEOUT_MS);
+    const timeout = setTimeout(() => controller.abort(), Math.min(remaining, TIMEOUT_MS));
 
     try {
       const endpoint =
@@ -238,10 +270,7 @@ ATURAN FORMAT
             }
           ],
           generationConfig: {
-            maxOutputTokens: 700,
-            thinkingConfig: {
-              thinkingLevel: 'low'
-            }
+            maxOutputTokens: 700
           }
         }),
         signal: controller.signal
@@ -256,7 +285,7 @@ ATURAN FORMAT
           .trim();
 
         if (reply) {
-          return res.status(200).json({ reply });
+          return res.status(200).json({ reply, source: 'gemini' });
         }
       }
 
@@ -282,11 +311,6 @@ ATURAN FORMAT
   }
 
   // Jangan kirim detail error API mentah ke pengunjung website.
-  console.error('Eva AI error:', lastError);
-
-  return res.status(200).json({
-    reply:
-      'Maaf Kak, Eva sedang mengalami kendala untuk menjawab saat ini. ' +
-      'Silakan coba kirim pertanyaan lagi beberapa saat lagi. 😊'
-  });
+  console.warn('Eva AI unavailable; using verified FAQ fallback');
+  return res.status(200).json({ reply: fallbackReply(message), source: 'faq' });
 }

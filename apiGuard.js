@@ -16,10 +16,10 @@ function ambilKeyAdmin(req) {
   return String(dariHeader || dariQuery || dariBody || '');
 }
 
-/** true = boleh lanjut. Aman walau ADMIN_KEY belum diatur (mode lama). */
+/** true = boleh lanjut. Tolak bila ADMIN_KEY belum diatur. */
 function cekAdmin(req) {
   const configured = (process.env.ADMIN_KEY || '').trim();
-  if (!configured) return true;
+  if (!configured) return false;
   return ambilKeyAdmin(req) === configured;
 }
 

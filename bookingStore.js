@@ -128,7 +128,7 @@ async function listOfficeRequests(limit = 50, offset = 0) {
     .eq('status','Menunggu Konfirmasi')
     .order('created_at',{ ascending:false }).order('id',{ascending:false})
     .range(offset,offset+limit);
-  if (error) throw new Error('Pending booking lookup failed');
+  if (error) { const e = new Error('Pending booking lookup failed'); e.code = String(error.code || 'UNKNOWN'); throw e; }
   const rows = Array.isArray(data) ? data : [];
   return { requests: rows.slice(0,limit).map(row => ({
     id: row.id, service: row.service, price: row.price, date: row.tanggal,
@@ -138,6 +138,24 @@ async function listOfficeRequests(limit = 50, offset = 0) {
   })), more: rows.length > limit };
 }
 
+async function officeStorageDiagnostic() {
+  const client = getSupabase();
+  const url = (process.env.SUPABASE_URL || '').trim();
+  let project = null;
+  try { project = new URL(url).hostname.match(/^([a-z0-9]+)\.supabase\.co$/)?.[1] || null; } catch (_) {}
+  if (!client) return {ready:false,code:'CONFIG',project};
+  const { count, error } = await client.from('bookings').select('id',{head:true,count:'exact'});
+  return {ready:!error,code:error?String(error.code||'UNKNOWN').replace(/[^A-Za-z0-9_]/g,'').slice(0,32):null,project,total:error?null:count};
+}
+async function listOfficeEvents(since,limit=50,offset=0) {
+  const client=getSupabase();
+  if(!client)throw new Error('Persistent booking storage is unavailable');
+  const {data,error}=await client.from('bookings')
+    .select('id,nama,service,price,tanggal,jam,status,created_at')
+    .gte('created_at',since).order('created_at',{ascending:true}).order('id',{ascending:true}).range(offset,offset+limit);
+  if(error){const e=new Error('Booking event lookup failed');e.code=String(error.code||'UNKNOWN');throw e;}
+  return {events:(data||[]).slice(0,limit).map(r=>({id:r.id,name:r.nama,service:r.service,price:r.price,date:r.tanggal,time:r.jam,status:r.status,created_at:r.created_at})),more:(data||[]).length>limit};
+}
 async function getBookingById(id) {
   const client = getSupabase();
   if (!client) {
@@ -230,6 +248,8 @@ module.exports = {
   getStorageInfo,
   getAllBookings,
   listOfficeRequests,
+  officeStorageDiagnostic,
+  listOfficeEvents,
   getBookingById,
   createBooking,
   updateBookingStatus,

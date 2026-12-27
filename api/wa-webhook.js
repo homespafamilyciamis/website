@@ -207,6 +207,8 @@ async function jalankanPerintahAdmin(perintah, pengirim) {
 }
 
 module.exports = async function handler(req, res) {
+  return res.status(410).json({success:false,message:'Fonnte integration removed'});
+
   // GET = pengecekan URL webhook saat setup di dashboard Fonnte
   if (req.method === 'GET') {
     return res.status(200).json({ success: true, service: 'eva-wa-webhook' });

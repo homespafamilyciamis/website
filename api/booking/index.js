@@ -33,11 +33,17 @@ module.exports = async function handler(req, res) {
   if (req.method === 'GET') {
     res.setHeader('Cache-Control','private, no-store');
     if (!officeAuthorized(req)) return res.status(401).json({success:false,message:'Unauthorized'});
-    if (req.query?.check === 'group') return res.status(200).json({success:true,...await require('../../waGroup').bookingGroupStatus()});
+    if (req.query?.check === 'storage') return res.status(200).json({success:true,...await store.officeStorageDiagnostic()});
     const limit = Number(req.query?.limit || 50), offset = Number(req.query?.offset || 0);
     if (!Number.isInteger(limit) || limit<1 || limit>100 || !Number.isInteger(offset) || offset<0 || offset>5000)
       return res.status(400).json({success:false,message:'Invalid pagination'});
     try {
+      if(req.query?.mode==='events'){
+        const since=String(req.query?.since||'');
+        const stamp=Date.parse(since);
+        if(!Number.isFinite(stamp)||stamp>Date.now()+300000||stamp<Date.now()-7*86400000) return res.status(400).json({success:false,message:'Invalid event window'});
+        return res.status(200).json({success:true,...await store.listOfficeEvents(new Date(stamp).toISOString(),limit,offset)});
+      }
       return res.status(200).json({success:true,...await store.listOfficeRequests(limit,offset)});
     } catch (_) {
       return res.status(503).json({success:false,message:'Booking storage unavailable'});
@@ -92,15 +98,7 @@ module.exports = async function handler(req, res) {
 
     const saved = await store.createBooking(booking);
 
-    // Notifikasi otomatis ke grup WA admin (gagal WA tidak menggagalkan booking)
-    try {
-      const waGroup = require('../../waGroup');
-      const notif = await waGroup.notifyGroupNewBooking(saved);
-      console.log('[booking] notifikasi grup WA:', notif.ok ? 'OK' : ('GAGAL ' + notif.reason));
-    } catch (e) {
-      console.error('[booking] notifikasi grup WA error:', e && e.message);
-    }
-
+    // Direct WhatsApp reporting is handled by the Home Spa Family office event worker.
     return res.status(201).json({ success: true, message: 'Booking berhasil disimpan', booking: saved });
   } catch (err) {
     console.error('POST /api/booking error:', err);
